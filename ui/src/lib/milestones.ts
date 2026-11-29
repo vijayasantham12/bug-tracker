@@ -63,3 +63,25 @@ export function openMilestonesOf<M extends Pick<Milestone, 'appId' | 'done'>>(
 	const app = appName ? apps.find((a) => a.name.toLowerCase() === appName.toLowerCase()) : undefined;
 	return app ? milestones.filter((m) => m.appId === app.id && !m.done) : [];
 }
+
+/**
+ * A milestone name typed with an `@app` token, like quick add: "Payments v1 @matchouse".
+ * The app is an exact name or an unambiguous prefix; `unknownApp` is set when it matches none.
+ */
+export function parseMilestoneInput<A extends Pick<App, 'id' | 'name' | 'archived'>>(text: string, apps: A[]) {
+	let token: string | null = null;
+	const name = text
+		.replace(/(^|\s)@([\w.-]*)/g, (_, space: string, app: string) => {
+			token = app;
+			return space;
+		})
+		.replace(/\s+/g, ' ')
+		.trim();
+	if (token === null) return { name, app: undefined, unknownApp: undefined };
+	const want = (token as string).toLowerCase();
+	const active = apps.filter((a) => !a.archived);
+	const exact = active.find((a) => a.name.toLowerCase() === want);
+	const prefixed = active.filter((a) => a.name.toLowerCase().startsWith(want));
+	const app = exact ?? (prefixed.length === 1 ? prefixed[0] : undefined);
+	return { name, app, unknownApp: app || !want ? undefined : (token as string) };
+}

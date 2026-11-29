@@ -6,14 +6,16 @@ import { ArrowRight01Icon } from '@hugeicons/core-free-icons';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty';
-import { Input } from '@/components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Confirm } from '@/components/settings/confirm';
 import { AppSelect } from '@/components/app-select';
+import { MilestoneNameInput } from '@/components/milestone/name-input';
+import { UnknownApp } from '@/components/milestone/unknown-app';
 import { DatePicker } from '@/components/date-picker';
 import { AppDot } from '@/components/issue-icons';
 import { FinishMilestoneDialog } from '@/components/milestone/finish-dialog';
 import { useBootstrap } from '@/hooks/use-bootstrap';
+import { useNewMilestone } from '@/hooks/use-new-milestone';
 import { CommitInput } from '@/components/settings/fields';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/utils';
@@ -25,21 +27,20 @@ const patch = (id: number, body: Partial<Pick<Milestone, 'name' | 'dueDate' | 'd
 /** Milestones table: app, rename, due date, done, Hill Chart link, delete; plus an add form. */
 export function MilestonesTable({ milestones }: { milestones: Milestone[] }) {
 	const { apps } = useBootstrap();
-	const [appId, setAppId] = useState<number | null>(() => apps.find((a) => !a.archived)?.id ?? null);
-	const [name, setName] = useState('');
-	const [dueDate, setDueDate] = useState<string | null>(null);
+	const draft = useNewMilestone(apps);
+const [dueDate, setDueDate] = useState<string | null>(null);
 	const [finishing, setFinishing] = useState<Milestone | null>(null);
 
 	async function add() {
-		if (!name.trim() || appId === null) return;
+		if (!draft.valid) return;
 		try {
 			await api(
 				'POST',
 				'/api/milestones',
-				{ appId, name: name.trim(), ...(dueDate ? { dueDate } : {}) },
+				{ appId: draft.appId, name: draft.name, ...(dueDate ? { dueDate } : {}) },
 				{ invalidate: 'all' }
 			);
-			setName('');
+			draft.reset();
 			setDueDate(null);
 		} catch {
 			// api() already toasted the error
@@ -145,19 +146,21 @@ export function MilestonesTable({ milestones }: { milestones: Milestone[] }) {
 					add();
 				}}
 			>
-				<AppSelect apps={apps} value={appId} onChange={setAppId} label="App of the new milestone" />
-				<Input
-					value={name}
-					onChange={(e) => setName(e.target.value)}
-					placeholder="Payments v1"
-					maxLength={40}
-					aria-label="New milestone name"
-					className="min-w-0 flex-1"
+				<AppSelect apps={apps} value={draft.appId} onChange={draft.pickApp} label="App of the new milestone" />
+				<MilestoneNameInput
+					apps={apps}
+					value={draft.text}
+					onChange={draft.setText}
+					placeholder="Payments v1 @matchouse"
+					aria-label="New milestone name, optionally with @app"
+					aria-invalid={draft.unknownApp !== undefined || undefined}
+					className="min-w-40 flex-1"
 				/>
 				<DatePicker value={dueDate} onChange={setDueDate} placeholder="Due (optional)" label="Due date (optional)" />
-				<Button type="submit" variant="outline" disabled={!name.trim() || appId === null}>
+				<Button type="submit" variant="outline" disabled={!draft.valid}>
 					Add
 				</Button>
+				<UnknownApp name={draft.unknownApp} />
 				</form>
 				{finishing && (
 					<FinishMilestoneDialog milestone={finishing} open onOpenChange={(open) => !open && setFinishing(null)} />

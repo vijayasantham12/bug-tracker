@@ -12,10 +12,12 @@ import {
 	DialogTitle
 } from '@/components/ui/dialog';
 import { Field, FieldGroup, FieldLabel } from '@/components/ui/field';
-import { Input } from '@/components/ui/input';
 import { AppSelect } from '@/components/app-select';
+import { MilestoneNameInput } from '@/components/milestone/name-input';
+import { UnknownApp } from '@/components/milestone/unknown-app';
 import { DatePicker } from '@/components/date-picker';
 import { useBootstrap } from '@/hooks/use-bootstrap';
+import { useNewMilestone } from '@/hooks/use-new-milestone';
 import { api } from '@/lib/api';
 
 /** Palette "New milestone": app, name and optional due date, then opens the milestone. */
@@ -37,22 +39,21 @@ export function NewMilestoneDialog({ open, onOpenChange }: { open: boolean; onOp
 function MilestoneForm({ onDone }: { onDone: () => void }) {
 	const navigate = useNavigate();
 	const { apps } = useBootstrap();
-	const [appId, setAppId] = useState<number | null>(() => apps.find((a) => !a.archived)?.id ?? null);
-	const [name, setName] = useState('');
-	const [dueDate, setDueDate] = useState<string | null>(null);
+	const draft = useNewMilestone(apps);
+const [dueDate, setDueDate] = useState<string | null>(null);
 	const [busy, setBusy] = useState(false);
 
 	async function submit(e: React.FormEvent) {
 		e.preventDefault();
-		const trimmed = name.trim();
-		if (!trimmed || busy || appId === null) return;
+		const trimmed = draft.name;
+		if (!draft.valid || busy) return;
 		setBusy(true);
 		try {
 			const { id } = await api<{ id: number }>(
 				'POST',
 				'/api/milestones',
 				{
-					appId,
+					appId: draft.appId,
 					name: trimmed,
 					...(dueDate ? { dueDate } : {})
 				},
@@ -72,20 +73,22 @@ function MilestoneForm({ onDone }: { onDone: () => void }) {
 		<form onSubmit={submit} className="grid gap-4">
 			<FieldGroup>
 				<Field>
-					<FieldLabel>App</FieldLabel>
-					<AppSelect apps={apps} value={appId} onChange={setAppId} label="App" className="w-full" />
-				</Field>
-				<Field>
 					<FieldLabel htmlFor="new-milestone-name">Name</FieldLabel>
-					<Input
+					<MilestoneNameInput
 						id="new-milestone-name"
-						value={name}
-						onChange={(e) => setName(e.target.value)}
-						placeholder="e.g. Payments v1"
-						maxLength={40}
+						apps={apps}
+						value={draft.text}
+						onChange={draft.setText}
+						placeholder="e.g. Payments v1 @matchouse"
+						aria-invalid={draft.unknownApp !== undefined || undefined}
 						autoFocus
 						required
 					/>
+					<UnknownApp name={draft.unknownApp} />
+				</Field>
+				<Field>
+					<FieldLabel>App</FieldLabel>
+					<AppSelect apps={apps} value={draft.appId} onChange={draft.pickApp} label="App" className="w-full" />
 				</Field>
 				<Field>
 					<FieldLabel>Due date (optional)</FieldLabel>
@@ -94,7 +97,7 @@ function MilestoneForm({ onDone }: { onDone: () => void }) {
 			</FieldGroup>
 			<DialogFooter>
 				<DialogClose render={<Button variant="outline" type="button" />}>Cancel</DialogClose>
-				<Button type="submit" disabled={!name.trim() || busy || appId === null}>
+				<Button type="submit" disabled={!draft.valid || busy}>
 					Create milestone
 				</Button>
 			</DialogFooter>

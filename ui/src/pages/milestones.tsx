@@ -7,12 +7,14 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty';
-import { Input } from '@/components/ui/input';
 import { Progress } from '@/components/ui/progress';
 import { AppSelect } from '@/components/app-select';
 import { AppDot } from '@/components/issue-icons';
+import { MilestoneNameInput } from '@/components/milestone/name-input';
+import { UnknownApp } from '@/components/milestone/unknown-app';
 import { MilestonesTable } from '@/components/settings/milestones-section';
 import { useBootstrap } from '@/hooks/use-bootstrap';
+import { useNewMilestone } from '@/hooks/use-new-milestone';
 import { api } from '@/lib/api';
 import { doneWhen, groupByApp, milestoneAge } from '@/lib/milestones';
 import { cn } from '@/lib/utils';
@@ -82,24 +84,23 @@ function MilestoneCards({ items }: { items: Milestone[] }) {
 export default function MilestonesPage() {
 	const { milestones, apps } = useBootstrap();
 	const navigate = useNavigate();
-	const [appId, setAppId] = useState<number | null>(() => apps.find((a) => !a.archived)?.id ?? null);
-	const [name, setName] = useState('');
+	const draft = useNewMilestone(apps);
 	const [busy, setBusy] = useState(false);
 	const nameInput = useRef<HTMLInputElement>(null);
 	const active = milestones.filter((m) => !m.done);
 	const completed = milestones.filter((m) => m.done);
 
 	async function create() {
-		if (!name.trim() || busy || appId === null) return;
+		if (!draft.valid || busy) return;
 		setBusy(true);
 		try {
 			const { id } = await api<{ id: number }>(
 				'POST',
 				'/api/milestones',
-				{ appId, name: name.trim() },
+				{ appId: draft.appId, name: draft.name },
 				{ invalidate: [['bootstrap']] }
 			);
-			setName('');
+			draft.reset();
 			navigate(`/milestones/${id}`);
 		} catch {
 			// api() already toasted the error
@@ -124,20 +125,22 @@ export default function MilestonesPage() {
 					create();
 				}}
 			>
-				<AppSelect apps={apps} value={appId} onChange={setAppId} label="App of the new milestone" />
-				<Input
+				<AppSelect apps={apps} value={draft.appId} onChange={draft.pickApp} label="App of the new milestone" />
+				<MilestoneNameInput
 					ref={nameInput}
-					className="min-w-0 flex-1"
-					value={name}
-					onChange={(e) => setName(e.target.value)}
-					maxLength={40}
-					aria-label="Milestone name"
-					placeholder="New milestone…"
+					className="min-w-48 flex-1"
+					apps={apps}
+					value={draft.text}
+					onChange={draft.setText}
+					aria-label="Milestone name, optionally with @app"
+					aria-invalid={draft.unknownApp !== undefined || undefined}
+					placeholder="New milestone… (e.g. Auth @matchouse)"
 					disabled={busy}
 				/>
-				<Button type="submit" disabled={!name.trim() || busy || appId === null}>
+				<Button type="submit" disabled={!draft.valid || busy}>
 					{busy ? 'Creating…' : 'Create milestone'}
 				</Button>
+				<UnknownApp name={draft.unknownApp} />
 			</form>
 
 			{active.length ? (

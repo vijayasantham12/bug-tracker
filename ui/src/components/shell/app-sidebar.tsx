@@ -81,13 +81,20 @@ function NavRow({
 	badgeLabel?: string;
 }) {
 	const Glyph = link.icon;
+	const hasBadge = badge !== undefined && badge !== null && badge !== false;
 	return (
 		<SidebarMenuItem>
-			<SidebarMenuButton isActive={active} className={ROW} render={<Link to={to ?? link.href ?? '/'} />} tooltip={link.label}>
+			<SidebarMenuButton
+				isActive={active}
+				// the badge sits over the row's right edge: keep long labels (app / milestone) clear of it
+				className={cn(ROW, hasBadge && 'pr-12')}
+				render={<Link to={to ?? link.href ?? '/'} />}
+				tooltip={link.label}
+			>
 				<Glyph />
-				<span>{link.label}</span>
+				<span className="min-w-0 truncate">{link.label}</span>
 			</SidebarMenuButton>
-			{badge !== undefined && badge !== null && badge !== false && (
+			{hasBadge && (
 				<SidebarMenuBadge className={BADGE} aria-label={badgeLabel}>
 					{badge}
 				</SidebarMenuBadge>

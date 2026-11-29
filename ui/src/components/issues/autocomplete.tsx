@@ -17,13 +17,16 @@ export function useAutocomplete({
 	text,
 	setText,
 	apps,
-	milestones
+	milestones,
+	enterAccepts = false
 }: {
-	inputRef: RefObject<HTMLTextAreaElement | null>;
+	inputRef: RefObject<HTMLTextAreaElement | HTMLInputElement | null>;
 	text: string;
 	setText: (t: string) => void;
 	apps: string[];
 	milestones: string[];
+	/** single-line inputs: Enter picks the highlighted suggestion instead of submitting */
+	enterAccepts?: boolean;
 }) {
 	const [token, setToken] = useState<Token | null>(null);
 	const [hidden, setHidden] = useState(false);
@@ -55,7 +58,7 @@ export function useAutocomplete({
 		const el = inputRef.current;
 		if (!el) return;
 		setFocused(true);
-		const next = el.selectionStart === el.selectionEnd ? tokenAt(el.value, el.selectionStart) : null;
+		const next = el.selectionStart === el.selectionEnd ? tokenAt(el.value, el.selectionStart ?? el.value.length) : null;
 		if (next?.start !== token?.start || next?.sigil !== token?.sigil) {
 			setHidden(false);
 			setActive(0);
@@ -75,7 +78,9 @@ export function useAutocomplete({
 
 	function onKeyDown(e: React.KeyboardEvent): boolean {
 		if (!items.length) return false;
-		if (e.key === 'Tab' && !e.shiftKey) accept(items[current]);
+		// Enter on a word that's already complete submits instead
+		const enterPicks = enterAccepts && e.key === 'Enter' && items[current].value.toLowerCase() !== token?.partial;
+		if ((e.key === 'Tab' && !e.shiftKey) || enterPicks) accept(items[current]);
 		else if (e.key === 'ArrowDown') setActive((current + 1) % items.length);
 		else if (e.key === 'ArrowUp') setActive((current - 1 + items.length) % items.length);
 		else if (e.key === 'Escape') {

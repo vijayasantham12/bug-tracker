@@ -284,6 +284,7 @@ function IssueLines({ issues, pieces, milestoneId }: { issues: Issue[]; pieces: 
 			{issues.map((issue) => {
 				const status = statuses.find((s) => s.id === issue.statusId);
 				const closed = !!status?.isClosed;
+				const piece = pieces.find((p) => p.id === issue.scopeId);
 				return (
 					<li key={issue.id} className="flex items-center gap-2 px-2.5 py-1.5 text-sm">
 						<StatusIcon status={status} className="size-3.5 shrink-0" />
@@ -307,14 +308,30 @@ function IssueLines({ issues, pieces, milestoneId }: { issues: Issue[]; pieces: 
 									).catch(() => {})
 								}
 							>
-								<SelectTrigger size="sm" className="h-7 max-w-36 shrink-0 text-xs" aria-label={`Piece of #${issue.id}`}>
-									<SelectValue />
+								<SelectTrigger
+									size="sm"
+									className="h-7 w-40 max-w-[40%] shrink-0 gap-1.5 text-xs"
+									aria-label={`Piece of #${issue.id}`}
+									title={piece?.name}
+								>
+									{piece && <span className="size-2 shrink-0 rounded-full" style={{ background: piece.color }} />}
+									{/* long piece names end in "…" instead of being cut off */}
+									<SelectValue className="block! min-w-0 flex-1 truncate" />
 								</SelectTrigger>
-								<SelectContent>
+								{/* sized to the names, not the narrow trigger */}
+								<SelectContent alignItemWithTrigger={false} align="end" className="w-auto max-w-80 min-w-48">
 									{items.map((p) => (
-										<SelectItem key={p.value} value={p.value}>
-											{p.color && <span className="size-2 rounded-full" style={{ background: p.color }} />}
-											{p.label}
+										<SelectItem
+											key={p.value}
+											value={p.value}
+											title={p.label}
+											className="[&>:first-child]:min-w-0 [&>:first-child]:shrink"
+										>
+											<span
+												className={cn('size-2 shrink-0 rounded-full', !p.color && 'invisible')}
+												style={{ background: p.color || undefined }}
+											/>
+											<span className="min-w-0 truncate">{p.label}</span>
 										</SelectItem>
 									))}
 								</SelectContent>
