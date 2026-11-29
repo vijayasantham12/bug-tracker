@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"net/http"
 	"regexp"
 	"slices"
@@ -340,7 +341,8 @@ func init() {
 				"type":        typeEnum,
 				"priority":    map[string]any{"type": "string", "description": "0-3 or urgent/high/normal/low (default normal)"},
 				"labels":      map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
-				"milestone":   map[string]any{"type": "string"},
+				"milestone":   map[string]any{"type": "string", "description": "Milestone of the issue's app; created if new"},
+				"piece":       map[string]any{"type": "string", "description": "Piece (hill chart scope) of that milestone"},
 				"parent_id":   map[string]any{"type": "number", "description": "Make it a subtask of this issue"},
 				"severity":    map[string]any{"type": "string", "enum": severities},
 				"environment": map[string]any{"type": "string", "enum": environments},
@@ -358,6 +360,8 @@ func init() {
 				"fixed_in":    map[string]any{"type": "string"},
 				"title":       map[string]any{"type": "string"},
 				"description": map[string]any{"type": "string", "description": "Replaces the description (Markdown)"},
+				"milestone":   map[string]any{"type": "string", "description": "Milestone of the issue's app, or an empty string to remove it (also removes the piece)"},
+				"piece":       map[string]any{"type": "string", "description": "Piece (hill chart scope) of the issue's milestone, or an empty string to remove it"},
 				"stopped":     map[string]any{"type": "string", "maxLength": 20000, "description": "Where work stopped: findings, attempts and context"},
 				"next_action": map[string]any{"type": "string", "maxLength": 20000, "description": "First concrete step when work resumes"},
 			}, "required": []string{"id"}},
@@ -395,6 +399,7 @@ func init() {
 			run:         mcpRestoreIssue,
 		},
 	}
+	mcpTools = append(mcpTools, milestoneTools()...)
 }
 
 func mcpListIssues(s *Server, ctx context.Context, args map[string]any, _ mcpCtx) ([]mcpContent, error) {
@@ -428,38 +433,11 @@ func mcpListIssues(s *Server, ctx context.Context, args map[string]any, _ mcpCtx
 	}
 	f.Label = strings.ToLower(argStr(args, "label"))
 	if ms := argStr(args, "milestone"); ms != "" {
-		list, err := s.listMilestones(ctx)
+		m, _, err := s.findMilestone(ctx, ms, argStr(args, "app"))
 		if err != nil {
 			return nil, err
 		}
-		apps, err := s.listApps(ctx)
-		if err != nil {
-			return nil, err
-		}
-		appName := map[int]string{}
-		for _, a := range apps {
-			appName[a.ID] = a.Name
-		}
-		// milestone names are unique per app; the app argument picks between same-named ones
-		app := argStr(args, "app")
-		var matches []Milestone
-		for _, m := range list {
-			if strings.EqualFold(m.Name, ms) && (app == "" || strings.EqualFold(appName[m.AppID], app)) {
-				matches = append(matches, m)
-			}
-		}
-		switch len(matches) {
-		case 0:
-			return mcpText(fmt.Sprintf("No milestone named %q.", ms)), nil
-		case 1:
-			f.Milestone = strconv.Itoa(matches[0].ID)
-		default:
-			var in []string
-			for _, m := range matches {
-				in = append(in, appName[m.AppID])
-			}
-			return mcpText(fmt.Sprintf("Several apps have a milestone named %q (%s). Pass app too.", ms, strings.Join(in, ", "))), nil
-		}
+		f.Milestone = strconv.Itoa(m.ID)
 	}
 	f.Aging, _ = args["aging"].(bool)
 	f.Q = argStr(args, "query")
@@ -552,6 +530,7 @@ func mcpGetIssue(s *Server, ctx context.Context, args map[string]any, c mcpCtx) 
 		return *p
 	}
 	add(issue.MilestoneName != nil, "milestone "+deref(issue.MilestoneName))
+	add(issue.ScopeName != nil, "piece "+deref(issue.ScopeName))
 	add(issue.Size != nil, "size "+strings.ToUpper(deref(issue.Size)))
 	add(issue.Severity != nil, "severity "+deref(issue.Severity))
 	add(issue.Environment != nil, "environment "+deref(issue.Environment))
@@ -753,9 +732,20 @@ func mcpCreateIssue(s *Server, ctx context.Context, args map[string]any, c mcpCt
 	if v := argStr(args, "environment"); v != "" {
 		patch["environment"] = v
 	}
-	if len(patch) > 0 {
+	piece := argStr(args, "piece")
+	if len(patch) > 0 || piece != "" {
 		for _, id := range ids {
-			if _, _, err := s.updateIssue(ctx, id, rawPatch(patch), c.user.ID); err != nil {
+			p := maps.Clone(patch)
+			if piece != "" {
+				issue, err := s.requireIssue(ctx, id)
+				if err != nil {
+					return nil, err
+				}
+				if p["scopeId"], err = s.pieceIDFor(ctx, issue.MilestoneID, piece); err != nil {
+					return nil, httpErr(400, "Created #%d, but could not set the piece: %s", id, err.Error())
+				}
+			}
+			if _, _, err := s.updateIssue(ctx, id, rawPatch(p), c.user.ID); err != nil {
 				return nil, err
 			}
 		}
@@ -773,10 +763,33 @@ func mcpUpdateIssue(s *Server, ctx context.Context, args map[string]any, c mcpCt
 	if err != nil {
 		return nil, err
 	}
-	if _, err := s.requireIssue(ctx, id); err != nil {
+	issue, err := s.requireIssue(ctx, id)
+	if err != nil {
 		return nil, err
 	}
 	patch := map[string]any{}
+	milestoneID := issue.MilestoneID
+	if v, ok := args["milestone"].(string); ok {
+		milestoneID = nil
+		if v = strings.TrimSpace(v); v != "" {
+			if issue.AppID == nil {
+				return nil, httpErr(400, "#%d has no app; milestones belong to an app", id)
+			}
+			m, _, err := s.findMilestone(ctx, v, issue.AppName)
+			if err != nil {
+				return nil, err
+			}
+			milestoneID = &m.ID
+		}
+		patch["milestoneId"] = milestoneID
+	}
+	if v, ok := args["piece"].(string); ok {
+		piece, err := s.pieceIDFor(ctx, milestoneID, strings.TrimSpace(v))
+		if err != nil {
+			return nil, err
+		}
+		patch["scopeId"] = piece
+	}
 	if v := argStr(args, "status"); v != "" {
 		st, err := s.statusByName(ctx, v)
 		if err != nil {

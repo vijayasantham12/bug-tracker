@@ -1,5 +1,6 @@
 import { useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { EditorContent, useEditor } from '@tiptap/react';
+import { useNavigate } from 'react-router';
 import type { JSONContent } from '@tiptap/core';
 import { toast } from 'sonner';
 import { Input } from '@/components/ui/input';
@@ -23,9 +24,14 @@ export default function RichEditor(props: MarkdownEditorProps) {
 	const latest = useRef(props);
 	const [store] = useState(() => new MenuStore());
 	const picker = useRef<HTMLInputElement>(null);
+	const navigate = useNavigate();
 	useEffect(() => {
 		latest.current = props;
-		store.setHandlers({ onSubmit: props.onSubmit, pickImage: () => picker.current?.click() });
+		store.setHandlers({
+			onSubmit: props.onSubmit,
+			pickImage: () => picker.current?.click(),
+			openIssue: (id) => void navigate(`/issues/${id}`)
+		});
 	});
 
 	// built once: the editor keeps its first extensions anyway

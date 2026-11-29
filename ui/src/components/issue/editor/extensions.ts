@@ -22,6 +22,7 @@ import {
 	TaskDone01Icon
 } from '@hugeicons/core-free-icons';
 import { searchIssues } from '../search';
+import { IssueRefs } from './issue-refs';
 import type { MenuItem, MenuStore } from './menu-store';
 
 interface SlashItem extends MenuItem {
@@ -229,7 +230,7 @@ export function editorExtensions(o: EditorOptions): Extensions {
 							return [];
 						}
 					},
-					// plain `#123` text: markdown.tsx turns it into an IssueRef when rendering
+					// plain `#123` text: issue-refs.ts shows it as a link here, markdown.tsx when rendering
 					command: ({ editor, range, props }) =>
 						editor.chain().focus().insertContentAt(range, `#${props.id} `).run(),
 					render: toMenu<MenuItem>(o.store, 'issue')
@@ -267,6 +268,7 @@ export function editorExtensions(o: EditorOptions): Extensions {
 		Markdown.configure({ markedOptions: { gfm: true } }),
 		SlashCommand,
 		IssueMention,
+		IssueRefs.configure({ open: (id) => o.store.handlers.openIssue?.(id) }),
 		Keys
 	];
 }

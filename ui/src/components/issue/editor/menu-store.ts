@@ -33,7 +33,7 @@ export class MenuStore {
 	 * The React side's latest handlers, read by the editor's keyboard shortcuts and the `/` menu
 	 * (the editor is built once, the handlers change every render).
 	 */
-	handlers: { onSubmit?: () => void; pickImage?: () => void } = {};
+	handlers: { onSubmit?: () => void; pickImage?: () => void; openIssue?: (id: number) => void } = {};
 	setHandlers(handlers: MenuStore['handlers']) {
 		this.handlers = handlers;
 	}
