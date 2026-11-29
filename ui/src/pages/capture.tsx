@@ -31,6 +31,7 @@ import { api, getJSON } from '@/lib/api';
 import { CREATED_KEYS } from '@/lib/optimistic';
 import { applySuggestion, suggest, tokenAt, type Suggestion, type Token } from '@/lib/complete';
 import { PRIORITY_CLASS, TYPE_CLASS } from '@/lib/format';
+import { openMilestonesOf } from '@/lib/milestones';
 import { parseCapture } from '@/lib/quickadd';
 import { useSimilarHints } from '@/lib/similar';
 import { useUnsavedGuard } from '@/lib/unsaved';
@@ -98,7 +99,8 @@ export default function CapturePage() {
 	const input = useRef<HTMLTextAreaElement>(null);
 
 	const activeApps = boot.apps.filter((a) => !a.archived);
-	const openMilestones = boot.milestones.filter((m) => !m.done);
+	// milestones belong to an app: offer the default app's
+	const openMilestones = openMilestonesOf(boot.milestones, boot.apps, defaults.app);
 	const label = defaults.label.trim().toLowerCase().replace(/\s+/g, '-');
 
 	const items = useMemo(
@@ -268,7 +270,7 @@ export default function CapturePage() {
 				<h1 className="mr-2 font-semibold">Meeting capture</h1>
 				<div className="flex items-center gap-1.5">
 					<Label className="text-xs text-muted-foreground">app</Label>
-					<Select items={appItems} value={defaults.app || NONE} onValueChange={(v) => set({ app: !v || v === NONE ? '' : String(v) })}>
+					<Select items={appItems} value={defaults.app || NONE} onValueChange={(v) => set({ app: !v || v === NONE ? '' : String(v), milestone: '' })}>
 						<SelectTrigger size="sm" aria-label="Default app">
 							<SelectValue />
 						</SelectTrigger>

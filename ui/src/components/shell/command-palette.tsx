@@ -383,7 +383,7 @@ function Palette({
 						(m): Option => ({
 							id: `milestone-${m.id}`,
 							label: m.name,
-							detail: 'Milestone',
+							detail: `Milestone · ${apps.find((a) => a.id === m.appId)?.name ?? ''}`,
 							group: 'Milestones',
 							icon: MilestoneIcon,
 							run: go(`/milestones/${m.id}`)

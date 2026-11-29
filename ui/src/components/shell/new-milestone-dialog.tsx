@@ -13,17 +13,19 @@ import {
 } from '@/components/ui/dialog';
 import { Field, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
+import { AppSelect } from '@/components/app-select';
 import { DatePicker } from '@/components/date-picker';
+import { useBootstrap } from '@/hooks/use-bootstrap';
 import { api } from '@/lib/api';
 
-/** Palette "New milestone": name + optional due date, then opens the milestone. */
+/** Palette "New milestone": app, name and optional due date, then opens the milestone. */
 export function NewMilestoneDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogContent>
 				<DialogHeader>
 					<DialogTitle>New milestone</DialogTitle>
-					<DialogDescription>Group issues toward a goal, with an optional due date.</DialogDescription>
+					<DialogDescription>A module of one app, like “Auth” or “Payments v1”: small issues toward one finish line.</DialogDescription>
 				</DialogHeader>
 				{/* mounted only while open, so every opening starts empty */}
 				{open && <MilestoneForm onDone={() => onOpenChange(false)} />}
@@ -34,6 +36,8 @@ export function NewMilestoneDialog({ open, onOpenChange }: { open: boolean; onOp
 
 function MilestoneForm({ onDone }: { onDone: () => void }) {
 	const navigate = useNavigate();
+	const { apps } = useBootstrap();
+	const [appId, setAppId] = useState<number | null>(() => apps.find((a) => !a.archived)?.id ?? null);
 	const [name, setName] = useState('');
 	const [dueDate, setDueDate] = useState<string | null>(null);
 	const [busy, setBusy] = useState(false);
@@ -41,13 +45,14 @@ function MilestoneForm({ onDone }: { onDone: () => void }) {
 	async function submit(e: React.FormEvent) {
 		e.preventDefault();
 		const trimmed = name.trim();
-		if (!trimmed || busy) return;
+		if (!trimmed || busy || appId === null) return;
 		setBusy(true);
 		try {
 			const { id } = await api<{ id: number }>(
 				'POST',
 				'/api/milestones',
 				{
+					appId,
 					name: trimmed,
 					...(dueDate ? { dueDate } : {})
 				},
@@ -67,13 +72,17 @@ function MilestoneForm({ onDone }: { onDone: () => void }) {
 		<form onSubmit={submit} className="grid gap-4">
 			<FieldGroup>
 				<Field>
+					<FieldLabel>App</FieldLabel>
+					<AppSelect apps={apps} value={appId} onChange={setAppId} label="App" className="w-full" />
+				</Field>
+				<Field>
 					<FieldLabel htmlFor="new-milestone-name">Name</FieldLabel>
 					<Input
 						id="new-milestone-name"
 						value={name}
 						onChange={(e) => setName(e.target.value)}
-						placeholder="e.g. v2.0 launch"
-						maxLength={200}
+						placeholder="e.g. Payments v1"
+						maxLength={40}
 						autoFocus
 						required
 					/>
@@ -85,7 +94,7 @@ function MilestoneForm({ onDone }: { onDone: () => void }) {
 			</FieldGroup>
 			<DialogFooter>
 				<DialogClose render={<Button variant="outline" type="button" />}>Cancel</DialogClose>
-				<Button type="submit" disabled={!name.trim() || busy}>
+				<Button type="submit" disabled={!name.trim() || busy || appId === null}>
 					Create milestone
 				</Button>
 			</DialogFooter>

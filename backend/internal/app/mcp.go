@@ -432,11 +432,34 @@ func mcpListIssues(s *Server, ctx context.Context, args map[string]any, _ mcpCtx
 		if err != nil {
 			return nil, err
 		}
-		idx := slices.IndexFunc(list, func(m Milestone) bool { return strings.EqualFold(m.Name, ms) })
-		if idx < 0 {
-			return mcpText(fmt.Sprintf("No milestone named %q.", ms)), nil
+		apps, err := s.listApps(ctx)
+		if err != nil {
+			return nil, err
 		}
-		f.Milestone = strconv.Itoa(list[idx].ID)
+		appName := map[int]string{}
+		for _, a := range apps {
+			appName[a.ID] = a.Name
+		}
+		// milestone names are unique per app; the app argument picks between same-named ones
+		app := argStr(args, "app")
+		var matches []Milestone
+		for _, m := range list {
+			if strings.EqualFold(m.Name, ms) && (app == "" || strings.EqualFold(appName[m.AppID], app)) {
+				matches = append(matches, m)
+			}
+		}
+		switch len(matches) {
+		case 0:
+			return mcpText(fmt.Sprintf("No milestone named %q.", ms)), nil
+		case 1:
+			f.Milestone = strconv.Itoa(matches[0].ID)
+		default:
+			var in []string
+			for _, m := range matches {
+				in = append(in, appName[m.AppID])
+			}
+			return mcpText(fmt.Sprintf("Several apps have a milestone named %q (%s). Pass app too.", ms, strings.Join(in, ", "))), nil
+		}
 	}
 	f.Aging, _ = args["aging"].(bool)
 	f.Q = argStr(args, "query")

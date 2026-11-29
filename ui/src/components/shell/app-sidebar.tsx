@@ -48,6 +48,7 @@ import { isActive, navLink, type NavLink } from '@/components/shell/nav-links';
 import { useUnread } from '@/components/shell/unread';
 import { useSignOut } from '@/components/shell/user-menu';
 import { getJSON } from '@/lib/api';
+import { milestoneLabel } from '@/lib/milestones';
 import { nav } from '@/lib/nav';
 import type { Bootstrap, SavedView } from '@/lib/types';
 import { cn } from '@/lib/utils';
@@ -310,7 +311,7 @@ export function AppSidebar({
 					{milestones.map((m) => (
 						<NavRow
 							key={m.id}
-							link={{ label: m.name, icon: navLink('Milestones').icon }}
+							link={{ label: milestoneLabel(m, data.apps), icon: navLink('Milestones').icon }}
 							to={`/milestones/${m.id}`}
 							active={pathname === `/milestones/${m.id}`}
 							badge={m.totalCount > 0 && `${m.totalCount - m.openCount}/${m.totalCount}`}

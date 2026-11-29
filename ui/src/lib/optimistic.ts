@@ -193,8 +193,15 @@ function issueFields(patch: IssuePatch): Partial<Issue> {
 		out.appName = app?.name ?? '';
 		out.appColor = app?.color ?? '';
 	}
-	if ('milestoneId' in patch)
-		out.milestoneName = b?.milestones.find((m) => m.id === patch.milestoneId)?.name ?? null;
+	// mirror the server: another app drops the milestone, another milestone drops the piece
+	if ('appId' in patch && !('milestoneId' in patch)) out.milestoneId = null;
+	if ('milestoneId' in out) {
+		out.milestoneName = b?.milestones.find((m) => m.id === out.milestoneId)?.name ?? null;
+		if (!('scopeId' in patch)) out.scopeId = null;
+	}
+	if ('scopeId' in out)
+		out.scopeName =
+			b?.milestones.flatMap((m) => m.scopes).find((s) => s.id === out.scopeId)?.name ?? null;
 	return out;
 }
 

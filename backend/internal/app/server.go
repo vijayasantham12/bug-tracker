@@ -185,6 +185,7 @@ func (s *Server) Handler() http.Handler {
 	route("PATCH /api/milestones/{id}", s.handleUpdateMilestone)
 	route("DELETE /api/milestones/{id}", s.handleDeleteMilestone)
 	route("POST /api/milestones/{id}/hill", s.handleSaveHill)
+	route("POST /api/milestones/{id}/finish", s.handleFinishMilestone)
 
 	route("GET /api/settings", s.handleSettings)
 	route("GET /api/notifications", s.handleNotifications)

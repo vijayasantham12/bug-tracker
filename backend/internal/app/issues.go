@@ -31,6 +31,8 @@ type Issue struct {
 	DueDate         *string    `json:"dueDate"`
 	MilestoneID     *int       `json:"milestoneId"`
 	MilestoneName   *string    `json:"milestoneName"`
+	ScopeID         *int       `json:"scopeId"`
+	ScopeName       *string    `json:"scopeName"`
 	ParentID        *int       `json:"parentId"`
 	Size            *string    `json:"size"`
 	Severity        *string    `json:"severity"`
@@ -72,6 +74,7 @@ const issueColumns = `
 	coalesce(a.color, '#64748b') as app_color, i.type, i.title, i.description, i.stopped, i.next_action,
 	i.status_id, i.priority, i.labels, i.version, i.fixed_in, i.due_date::text as due_date,
 	i.milestone_id, (select m.name from milestones m where m.id = i.milestone_id) as milestone_name,
+	i.scope_id, (select sc.name from milestone_hill_scopes sc where sc.id = i.scope_id) as scope_name,
 	i.parent_id, i.size, i.severity, i.environment, i.repeat, i.remind_at,
 	i.created_at, i.updated_at, i.closed_at,
 	(select count(*)::int from issues c where c.parent_id = i.id and c.deleted_at is null) as subtask_count,
@@ -85,7 +88,7 @@ const issueColumns = `
 func issueDest(i *Issue) []any {
 	return []any{&i.ID, &i.AppID, &i.AppName, &i.AppColor, &i.Type, &i.Title, &i.Description, &i.Stopped,
 		&i.NextAction, &i.StatusID, &i.Priority, &i.Labels, &i.Version, &i.FixedIn, &i.DueDate,
-		&i.MilestoneID, &i.MilestoneName, &i.ParentID, &i.Size, &i.Severity, &i.Environment, &i.Repeat,
+		&i.MilestoneID, &i.MilestoneName, &i.ScopeID, &i.ScopeName, &i.ParentID, &i.Size, &i.Severity, &i.Environment, &i.Repeat,
 		&i.RemindAt, &i.CreatedAt, &i.UpdatedAt, &i.ClosedAt, &i.SubtaskCount, &i.SubtaskDone, &i.IsBlocked,
 		&i.CommentCount, &i.AttachmentCount, &i.CreatedByName}
 }
@@ -347,15 +350,16 @@ func truncRunes(s string, n int) string {
 	return s
 }
 
-func ensureMilestone(ctx context.Context, tx pgx.Tx, raw string) (int, error) {
+// ensureMilestone finds the app's milestone by name (any case), creating it if new.
+func ensureMilestone(ctx context.Context, tx pgx.Tx, appID int, raw string) (int, error) {
 	name := truncRunes(strings.TrimSpace(raw), milestoneNameMax)
 	if name == "" {
 		return 0, httpErr(400, "Milestone name is empty")
 	}
 	var id int
-	err := tx.QueryRow(ctx, `insert into milestones (name) values ($1)
-		on conflict ((lower(name))) do update set name = milestones.name returning id`, name).Scan(&id)
-	return id, err
+	err := tx.QueryRow(ctx, `insert into milestones (app_id, name) values ($1, $2)
+		on conflict (app_id, (lower(name))) do update set name = milestones.name returning id`, appID, name).Scan(&id)
+	return id, mapFKError(err)
 }
 
 // checkParent: subtasks are one level deep.
@@ -430,14 +434,6 @@ func (s *Server) createIssues(ctx context.Context, items []NewIssue, userID int)
 			return id, err
 		}
 		for _, item := range items {
-			var ms *int
-			if item.Milestone != "" {
-				id, err := ensureMilestone(ctx, tx, item.Milestone)
-				if err != nil {
-					return err
-				}
-				ms = &id
-			}
 			if item.StatusID != nil {
 				var ok bool
 				if err := tx.QueryRow(ctx, "select exists(select 1 from statuses where id = $1)", *item.StatusID).Scan(&ok); err != nil {
@@ -470,6 +466,18 @@ func (s *Server) createIssues(ctx context.Context, items []NewIssue, userID int)
 					}
 					id := appIDs[key]
 					appID = &id
+				}
+				// milestones belong to an app, so each app's copy gets that app's milestone
+				var ms *int
+				if item.Milestone != "" {
+					if appID == nil {
+						return httpErr(400, "Pick an app before a milestone: milestones belong to an app")
+					}
+					id, err := ensureMilestone(ctx, tx, *appID, item.Milestone)
+					if err != nil {
+						return err
+					}
+					ms = &id
 				}
 				typ := item.Type
 				if typ == "" {
@@ -533,6 +541,7 @@ var patchFields = []patchField{
 	{"fixedIn", "fixed_in", "fixed in", "str", nil},
 	{"dueDate", "due_date", "due", "str", nil},
 	{"milestoneId", "milestone_id", "milestone", "int", nil},
+	{"scopeId", "scope_id", "piece", "int", nil},
 	{"parentId", "parent_id", "parent", "int", nil},
 	{"size", "size", "size", "str", sizes},
 	{"severity", "severity", "severity", "str", severities},
@@ -642,6 +651,8 @@ func display(ctx context.Context, tx pgx.Tx, key string, v any) (*string, error)
 		return lookup("select name from apps where id = $1")
 	case "milestoneId":
 		return lookup("select name from milestones where id = $1")
+	case "scopeId":
+		return lookup("select name from milestone_hill_scopes where id = $1")
 	case "parentId":
 		return str(fmt.Sprintf("#%v", v))
 	case "size":
@@ -686,16 +697,16 @@ func (s *Server) updateIssue(ctx context.Context, id int, patch map[string]json.
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		var (
 			title, description, stopped, nextAction, typ string
-			appID, milestoneID, parentID                 *int
+			appID, milestoneID, scopeID, parentID        *int
 			statusID, priority                           int
 			labels                                       []string
 			version, fixedIn, due, size, sev, env, rep   *string
 		)
 		err := tx.QueryRow(ctx, `select title, description, stopped, next_action, app_id, type, status_id, priority, labels,
-			version, fixed_in, due_date::text, milestone_id, parent_id, size, severity, environment, repeat
+			version, fixed_in, due_date::text, milestone_id, scope_id, parent_id, size, severity, environment, repeat
 			from issues where id = $1 and deleted_at is null for update`, id).Scan(
 			&title, &description, &stopped, &nextAction, &appID, &typ, &statusID, &priority, &labels,
-			&version, &fixedIn, &due, &milestoneID, &parentID, &size, &sev, &env, &rep)
+			&version, &fixedIn, &due, &milestoneID, &scopeID, &parentID, &size, &sev, &env, &rep)
 		if isNoRows(err) {
 			return nil
 		}
@@ -710,8 +721,12 @@ func (s *Server) updateIssue(ctx context.Context, id int, patch map[string]json.
 			"title": title, "description": description, "stopped": stopped, "nextAction": nextAction,
 			"appId": intPtrVal(appID), "type": typ, "statusId": int64(statusID), "priority": int64(priority),
 			"labels": labels, "version": ptrVal(version), "fixedIn": ptrVal(fixedIn), "dueDate": ptrVal(due),
-			"milestoneId": intPtrVal(milestoneID), "parentId": intPtrVal(parentID), "size": ptrVal(size),
-			"severity": ptrVal(sev), "environment": ptrVal(env), "repeat": ptrVal(rep),
+			"milestoneId": intPtrVal(milestoneID), "scopeId": intPtrVal(scopeID), "parentId": intPtrVal(parentID),
+			"size": ptrVal(size), "severity": ptrVal(sev), "environment": ptrVal(env), "repeat": ptrVal(rep),
+		}
+		patch, err = planningPatch(ctx, tx, patch, cur)
+		if err != nil {
+			return err
 		}
 		b := &sqlb{}
 		var sets []string
@@ -782,6 +797,77 @@ func (s *Server) updateIssue(ctx context.Context, id int, patch map[string]json.
 		return nil
 	})
 	return changes, found, err
+}
+
+// planningPatch keeps app → milestone → piece consistent: a milestone must belong to the issue's app
+// and a piece to its milestone. Moving the issue to another app drops its milestone, and changing the
+// milestone drops its piece, unless the patch sets them too. Returns a copy of the patch.
+func planningPatch(ctx context.Context, tx pgx.Tx, patch map[string]json.RawMessage, cur map[string]any) (map[string]json.RawMessage, error) {
+	out := make(map[string]json.RawMessage, len(patch)+2)
+	for k, v := range patch {
+		out[k] = v
+	}
+	value := func(key string) (any, error) {
+		raw, ok := out[key]
+		if !ok {
+			return cur[key], nil
+		}
+		f := patchFields[slices.IndexFunc(patchFields, func(f patchField) bool { return f.key == key })]
+		return normalize(f, raw)
+	}
+	app, err := value("appId")
+	if err != nil {
+		return nil, err
+	}
+	appChanged := !same(app, cur["appId"])
+	if _, set := out["milestoneId"]; !set && appChanged && cur["milestoneId"] != nil {
+		out["milestoneId"] = json.RawMessage("null")
+	}
+	ms, err := value("milestoneId")
+	if err != nil {
+		return nil, err
+	}
+	msChanged := !same(ms, cur["milestoneId"])
+	if ms != nil && (msChanged || appChanged) {
+		if app == nil {
+			return nil, httpErr(400, "Pick an app before a milestone: milestones belong to an app")
+		}
+		var msApp int
+		err := tx.QueryRow(ctx, "select app_id from milestones where id = $1", ms).Scan(&msApp)
+		if isNoRows(err) {
+			return nil, httpErr(400, "That milestone no longer exists")
+		}
+		if err != nil {
+			return nil, err
+		}
+		if int64(msApp) != app.(int64) {
+			return nil, httpErr(400, "That milestone belongs to another app")
+		}
+	}
+	if _, set := out["scopeId"]; !set && msChanged && cur["scopeId"] != nil {
+		out["scopeId"] = json.RawMessage("null")
+	}
+	scope, err := value("scopeId")
+	if err != nil {
+		return nil, err
+	}
+	if scope != nil && (msChanged || !same(scope, cur["scopeId"])) {
+		if ms == nil {
+			return nil, httpErr(400, "Pick a milestone before a piece of work")
+		}
+		var scopeMs int
+		err := tx.QueryRow(ctx, "select milestone_id from milestone_hill_scopes where id = $1", scope).Scan(&scopeMs)
+		if isNoRows(err) {
+			return nil, httpErr(400, "That piece of work no longer exists")
+		}
+		if err != nil {
+			return nil, err
+		}
+		if int64(scopeMs) != ms.(int64) {
+			return nil, httpErr(400, "That piece of work belongs to another milestone")
+		}
+	}
+	return out, nil
 }
 
 // mapFKError turns a foreign-key violation (unknown status/app/milestone id) into a 400.

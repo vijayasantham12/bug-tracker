@@ -214,8 +214,14 @@ export default function GuidePage() {
 					<Code>{CAPTURE_EXAMPLE}</Code>
 					<p>
 						Or use quick add (<Kbd>c</Kbd> on the list), one issue per line. <code>^deployments-v1</code> sets
-						the milestone and creates it if it's new, <code>~s</code> sets the size, <code>feat:</code> /{' '}
+						the milestone of the issue's app and creates it there if it's new (each app has its own milestones,
+						so every project can have an "auth"), <code>~s</code> sets the size, <code>feat:</code> /{' '}
 						<code>task:</code> the type.
+					</p>
+					<p>
+						On the milestone page, write the "done when" sentence, add the pieces to the Hill Chart, and give each
+						issue its piece. Each piece then shows "3/5 closed" next to where you put its dot. When you finish the
+						milestone, any open issues move to the next one ("v2") instead of hiding in a finished milestone.
 					</p>
 					<Code>{QUICK_ADD_EXAMPLE}</Code>
 					<p className="text-muted-foreground">

@@ -9,16 +9,40 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty';
 import { Input } from '@/components/ui/input';
 import { Progress } from '@/components/ui/progress';
+import { AppSelect } from '@/components/app-select';
+import { AppDot } from '@/components/issue-icons';
 import { MilestonesTable } from '@/components/settings/milestones-section';
 import { useBootstrap } from '@/hooks/use-bootstrap';
 import { api } from '@/lib/api';
-import type { Milestone } from '@/lib/types';
+import { doneWhen, groupByApp, milestoneAge } from '@/lib/milestones';
+import { cn } from '@/lib/utils';
+import type { App, Milestone } from '@/lib/types';
+
+/** Milestones under a heading per app (project). */
+function ByApp({ items, apps }: { items: Milestone[]; apps: App[] }) {
+	return (
+		<div className="space-y-6">
+			{groupByApp(items, apps).map(({ app, items }) => (
+				<section key={app.id} aria-labelledby={`app-${app.id}`}>
+					<h2 id={`app-${app.id}`} className="mb-2 flex items-center gap-2 text-sm font-medium">
+						<AppDot color={app.color} />
+						{app.name}
+						<span className="text-xs font-normal text-muted-foreground">{items.length}</span>
+					</h2>
+					<MilestoneCards items={items} />
+				</section>
+			))}
+		</div>
+	);
+}
 
 function MilestoneCards({ items }: { items: Milestone[] }) {
 	return (
 		<div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
 			{items.map((m) => {
 				const done = m.totalCount - m.openCount;
+				const goal = doneWhen(m.description);
+				const age = milestoneAge(m);
 				return (
 					<Link key={m.id} to={`/milestones/${m.id}`} className="group rounded-xl outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
 						<Card className="h-full transition-shadow group-hover:ring-foreground/30">
@@ -29,9 +53,14 @@ function MilestoneCards({ items }: { items: Milestone[] }) {
 								</CardTitle>
 								<CardDescription className="text-xs">
 									{done}/{m.totalCount} issues closed{m.dueDate && ` · Due ${m.dueDate}`}
+									{' · '}
+									<span className={cn(age.overdue && 'font-medium text-amber-700 dark:text-amber-400')}>{age.text}</span>
 								</CardDescription>
 							</CardHeader>
-							<CardContent>
+							<CardContent className="space-y-3">
+								<p className={cn('line-clamp-2 text-sm', !goal && 'text-muted-foreground italic')}>
+									{goal || 'No “done when” yet'}
+								</p>
 								<Progress
 									value={m.totalCount ? (done / m.totalCount) * 100 : 0}
 									aria-label={`${m.name}: ${done} of ${m.totalCount} closed`}
@@ -51,8 +80,9 @@ function MilestoneCards({ items }: { items: Milestone[] }) {
 }
 
 export default function MilestonesPage() {
-	const { milestones } = useBootstrap();
+	const { milestones, apps } = useBootstrap();
 	const navigate = useNavigate();
+	const [appId, setAppId] = useState<number | null>(() => apps.find((a) => !a.archived)?.id ?? null);
 	const [name, setName] = useState('');
 	const [busy, setBusy] = useState(false);
 	const nameInput = useRef<HTMLInputElement>(null);
@@ -60,10 +90,15 @@ export default function MilestonesPage() {
 	const completed = milestones.filter((m) => m.done);
 
 	async function create() {
-		if (!name.trim() || busy) return;
+		if (!name.trim() || busy || appId === null) return;
 		setBusy(true);
 		try {
-			const { id } = await api<{ id: number }>('POST', '/api/milestones', { name: name.trim() }, { invalidate: [['bootstrap']] });
+			const { id } = await api<{ id: number }>(
+				'POST',
+				'/api/milestones',
+				{ appId, name: name.trim() },
+				{ invalidate: [['bootstrap']] }
+			);
 			setName('');
 			navigate(`/milestones/${id}`);
 		} catch {
@@ -78,15 +113,18 @@ export default function MilestonesPage() {
 			<title>Milestones · Bugs</title>
 			<div className="mb-5">
 				<h1 className="text-xl font-semibold">Milestones</h1>
-				<p className="mt-1 text-sm text-muted-foreground">Track what’s finished and what you’re still figuring out.</p>
+				<p className="mt-1 text-sm text-muted-foreground">
+					Each milestone is a module of one app: a “done when” sentence, a few pieces, and small issues you close daily.
+				</p>
 			</div>
 			<form
-				className="mb-5 flex max-w-lg gap-2"
+				className="mb-5 flex max-w-2xl flex-wrap gap-2"
 				onSubmit={(e) => {
 					e.preventDefault();
 					create();
 				}}
 			>
+				<AppSelect apps={apps} value={appId} onChange={setAppId} label="App of the new milestone" />
 				<Input
 					ref={nameInput}
 					className="min-w-0 flex-1"
@@ -97,13 +135,13 @@ export default function MilestonesPage() {
 					placeholder="New milestone…"
 					disabled={busy}
 				/>
-				<Button type="submit" disabled={!name.trim() || busy}>
+				<Button type="submit" disabled={!name.trim() || busy || appId === null}>
 					{busy ? 'Creating…' : 'Create milestone'}
 				</Button>
 			</form>
 
 			{active.length ? (
-				<MilestoneCards items={active} />
+				<ByApp items={active} apps={apps} />
 			) : (
 				<Empty className="border border-dashed">
 					<EmptyHeader>
@@ -112,8 +150,8 @@ export default function MilestonesPage() {
 						</EmptyMedia>
 						<EmptyTitle>{completed.length ? 'No active milestones' : 'No milestones yet'}</EmptyTitle>
 						<EmptyDescription>
-							A milestone is a target release with a Hill Chart. Name one above, or use <code>^milestone</code> when
-							adding an issue.
+							A milestone is a module of one app, like “Auth” or “Payments v1”. Name one above, or use{' '}
+							<code>^milestone</code> when adding an issue to an app.
 						</EmptyDescription>
 					</EmptyHeader>
 					<EmptyContent>
@@ -134,7 +172,7 @@ export default function MilestonesPage() {
 						<HugeiconsIcon icon={ArrowDown01Icon} strokeWidth={2} data-icon="inline-end" className="transition-transform" />
 					</CollapsibleTrigger>
 					<CollapsibleContent>
-						<MilestoneCards items={completed} />
+						<ByApp items={completed} apps={apps} />
 					</CollapsibleContent>
 				</Collapsible>
 			)}

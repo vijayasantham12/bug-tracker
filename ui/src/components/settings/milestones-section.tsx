@@ -9,24 +9,36 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/
 import { Input } from '@/components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Confirm } from '@/components/settings/confirm';
+import { AppSelect } from '@/components/app-select';
 import { DatePicker } from '@/components/date-picker';
+import { AppDot } from '@/components/issue-icons';
+import { FinishMilestoneDialog } from '@/components/milestone/finish-dialog';
+import { useBootstrap } from '@/hooks/use-bootstrap';
 import { CommitInput } from '@/components/settings/fields';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/utils';
-import type { Milestone } from '@/lib/types';
+import type { App, Milestone } from '@/lib/types';
 
 const patch = (id: number, body: Partial<Pick<Milestone, 'name' | 'dueDate' | 'done'>>) =>
 	api('PATCH', `/api/milestones/${id}`, body, { invalidate: 'all' }).catch(() => {});
 
-/** Milestones table: rename, due date, done, Hill Chart link, delete; plus an add form. */
+/** Milestones table: app, rename, due date, done, Hill Chart link, delete; plus an add form. */
 export function MilestonesTable({ milestones }: { milestones: Milestone[] }) {
+	const { apps } = useBootstrap();
+	const [appId, setAppId] = useState<number | null>(() => apps.find((a) => !a.archived)?.id ?? null);
 	const [name, setName] = useState('');
 	const [dueDate, setDueDate] = useState<string | null>(null);
+	const [finishing, setFinishing] = useState<Milestone | null>(null);
 
 	async function add() {
-		if (!name.trim()) return;
+		if (!name.trim() || appId === null) return;
 		try {
-			await api('POST', '/api/milestones', { name: name.trim(), ...(dueDate ? { dueDate } : {}) }, { invalidate: 'all' });
+			await api(
+				'POST',
+				'/api/milestones',
+				{ appId, name: name.trim(), ...(dueDate ? { dueDate } : {}) },
+				{ invalidate: 'all' }
+			);
 			setName('');
 			setDueDate(null);
 		} catch {
@@ -40,6 +52,7 @@ export function MilestonesTable({ milestones }: { milestones: Milestone[] }) {
 				<Table>
 					<TableHeader>
 						<TableRow>
+							<TableHead>App</TableHead>
 							<TableHead>Name</TableHead>
 							<TableHead>Due</TableHead>
 							<TableHead>Open / total</TableHead>
@@ -50,6 +63,9 @@ export function MilestonesTable({ milestones }: { milestones: Milestone[] }) {
 					<TableBody>
 						{milestones.map((m) => (
 							<TableRow key={m.id} className={cn(m.done && 'opacity-60')}>
+								<TableCell className="whitespace-nowrap text-muted-foreground">
+									<AppName apps={apps} id={m.appId} />
+								</TableCell>
 								<TableCell className="min-w-32">
 									<CommitInput
 										value={m.name}
@@ -80,7 +96,8 @@ export function MilestonesTable({ milestones }: { milestones: Milestone[] }) {
 									<Checkbox
 										checked={m.done}
 										aria-label={`${m.name} done`}
-										onCheckedChange={(done) => patch(m.id, { done })}
+										// open issues can't hide in a finished milestone: ask where they go
+										onCheckedChange={(done) => (done && m.openCount > 0 ? setFinishing(m) : patch(m.id, { done }))}
 									/>
 								</TableCell>
 								<TableCell className="text-right whitespace-nowrap">
@@ -116,7 +133,7 @@ export function MilestonesTable({ milestones }: { milestones: Milestone[] }) {
 						</EmptyMedia>
 						<EmptyTitle>No milestones yet</EmptyTitle>
 						<EmptyDescription>
-							Add a target release below, or type <code>^v1.0</code> in quick add.
+							Add a module of an app below, or type <code>^auth</code> in quick add.
 						</EmptyDescription>
 					</EmptyHeader>
 				</Empty>
@@ -128,19 +145,34 @@ export function MilestonesTable({ milestones }: { milestones: Milestone[] }) {
 					add();
 				}}
 			>
+				<AppSelect apps={apps} value={appId} onChange={setAppId} label="App of the new milestone" />
 				<Input
 					value={name}
 					onChange={(e) => setName(e.target.value)}
-					placeholder="v1.3"
+					placeholder="Payments v1"
 					maxLength={40}
 					aria-label="New milestone name"
 					className="min-w-0 flex-1"
 				/>
 				<DatePicker value={dueDate} onChange={setDueDate} placeholder="Due (optional)" label="Due date (optional)" />
-				<Button type="submit" variant="outline" disabled={!name.trim()}>
+				<Button type="submit" variant="outline" disabled={!name.trim() || appId === null}>
 					Add
 				</Button>
-			</form>
-		</>
+				</form>
+				{finishing && (
+					<FinishMilestoneDialog milestone={finishing} open onOpenChange={(open) => !open && setFinishing(null)} />
+				)}
+				</>
+	);
+}
+
+function AppName({ apps, id }: { apps: App[]; id: number }) {
+	const app = apps.find((a) => a.id === id);
+	if (!app) return null;
+	return (
+		<span className="inline-flex items-center gap-1.5">
+			<AppDot color={app.color} />
+			{app.name}
+		</span>
 	);
 }

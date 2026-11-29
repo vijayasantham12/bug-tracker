@@ -132,7 +132,7 @@ export function FieldPicker({
 							: f === 'app'
 								? appOptions(boot.apps.filter((a) => !a.archived))
 								: f === 'milestone'
-									? milestoneOptions(boot.milestones.filter((m) => !m.done))
+									? milestoneOptions(boot.milestones.filter((m) => !m.done), boot.apps)
 									: sizeOptions();
 			body = (
 				<OptionCommand

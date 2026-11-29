@@ -202,8 +202,9 @@ export function QuickAddPills({
 					<OptionCommand
 						placeholder="Milestone…"
 						options={[
-							{ key: '__none', text: 'No milestone', className: 'text-muted-foreground' },
-							...milestones.filter((m) => !m.done).map((m) => ({ key: m.name, text: m.name }))
+							{ key: '__none', text: app ? 'No milestone' : 'Pick an app first', className: 'text-muted-foreground' },
+							// milestones belong to an app: only the chosen app's
+							...milestones.filter((m) => !m.done && m.appId === app?.id).map((m) => ({ key: m.name, text: m.name }))
 						]}
 						selected={[values.milestone ?? '__none']}
 						onSelect={(k) => {

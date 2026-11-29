@@ -86,10 +86,11 @@ func (s *Server) updateApp(ctx context.Context, id int, patch map[string]json.Ra
 	return err
 }
 
-// deleteApp: only empty apps can be deleted; archive the rest.
+// deleteApp: only empty apps (no issues, no milestones) can be deleted; archive the rest.
 func (s *Server) deleteApp(ctx context.Context, id int) (bool, error) {
 	var n int
-	if err := s.db.QueryRow(ctx, "select count(*)::int from issues where app_id = $1", id).Scan(&n); err != nil {
+	if err := s.db.QueryRow(ctx, `select (select count(*) from issues where app_id = $1)
+		+ (select count(*) from milestones where app_id = $1)`, id).Scan(&n); err != nil {
 		return false, err
 	}
 	if n > 0 {
@@ -269,28 +270,87 @@ func (s *Server) moveStatus(ctx context.Context, id, delta int) error {
 
 // ---------- milestones & hill charts ----------
 
+// Milestone is a module of one app: a "done when" description, pieces (hill scopes) and issues.
 type Milestone struct {
-	ID           int     `json:"id"`
-	Name         string  `json:"name"`
-	DueDate      *string `json:"dueDate"`
-	Done         bool    `json:"done"`
-	HillRevision int     `json:"hillRevision"`
-	OpenCount    int     `json:"openCount"`
-	TotalCount   int     `json:"totalCount"`
+	ID           int        `json:"id"`
+	AppID        int        `json:"appId"`
+	Name         string     `json:"name"`
+	Description  string     `json:"description"`
+	DueDate      *string    `json:"dueDate"`
+	Done         bool       `json:"done"`
+	DoneAt       *time.Time `json:"doneAt"`
+	CreatedAt    time.Time  `json:"createdAt"`
+	HillRevision int        `json:"hillRevision"`
+	OpenCount    int        `json:"openCount"`
+	TotalCount   int        `json:"totalCount"`
+	// pieces of work with their issue counts; filled after the row scan
+	Scopes []ScopeProgress `json:"scopes" db:"-"`
 }
 
-const milestoneSelect = `select m.id, m.name, m.due_date::text, m.done, m.hill_revision,
-		(count(i.id) filter (where not s.is_closed))::int, count(i.id)::int
+// ScopeProgress is a hill chart piece with how many of its issues are closed.
+type ScopeProgress struct {
+	ID          int    `json:"id"`
+	MilestoneID int    `json:"milestoneId"`
+	Name        string `json:"name"`
+	Color       string `json:"color"`
+	Position    int    `json:"position"`
+	OpenCount   int    `json:"openCount"`
+	TotalCount  int    `json:"totalCount"`
+}
+
+const milestoneDescriptionMax = 20000
+
+const milestoneSelect = `select m.id, m.app_id, m.name, m.description, m.due_date::text, m.done, m.done_at, m.created_at,
+		m.hill_revision, (count(i.id) filter (where not s.is_closed))::int, count(i.id)::int
 	from milestones m
 	left join issues i on i.milestone_id = m.id and i.deleted_at is null
 	left join statuses s on s.id = i.status_id `
+
+// withScopes attaches each milestone's pieces (in chart order) and their issue counts.
+func (s *Server) withScopes(ctx context.Context, list []Milestone) error {
+	if len(list) == 0 {
+		return nil
+	}
+	ids := make([]int, len(list))
+	for n, m := range list {
+		ids[n] = m.ID
+		list[n].Scopes = []ScopeProgress{}
+	}
+	rows, err := s.db.Query(ctx, `select sc.id, sc.milestone_id, sc.name, sc.color, sc.position,
+			(count(i.id) filter (where not s.is_closed))::int, count(i.id)::int
+		from milestone_hill_scopes sc
+		left join issues i on i.scope_id = sc.id and i.deleted_at is null
+		left join statuses s on s.id = i.status_id
+		where sc.milestone_id = any($1::int[])
+		group by sc.id order by sc.sort_order, sc.id`, ids)
+	if err != nil {
+		return err
+	}
+	scopes, err := pgx.CollectRows(rows, pgx.RowToStructByPos[ScopeProgress])
+	if err != nil {
+		return err
+	}
+	at := map[int]int{}
+	for n, id := range ids {
+		at[id] = n
+	}
+	for _, sc := range scopes {
+		m := &list[at[sc.MilestoneID]]
+		m.Scopes = append(m.Scopes, sc)
+	}
+	return nil
+}
 
 func (s *Server) listMilestones(ctx context.Context) ([]Milestone, error) {
 	rows, err := s.db.Query(ctx, milestoneSelect+" group by m.id order by m.done, m.due_date nulls last, lower(m.name)")
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, pgx.RowToStructByPos[Milestone])
+	list, err := pgx.CollectRows(rows, pgx.RowToStructByPos[Milestone])
+	if err != nil {
+		return nil, err
+	}
+	return list, s.withScopes(ctx, list)
 }
 
 func (s *Server) getMilestone(ctx context.Context, id int) (*Milestone, error) {
@@ -302,21 +362,86 @@ func (s *Server) getMilestone(ctx context.Context, id int) (*Milestone, error) {
 	if err != nil || len(list) == 0 {
 		return nil, err
 	}
-	return &list[0], nil
+	return &list[0], s.withScopes(ctx, list)
 }
 
-func (s *Server) createMilestone(ctx context.Context, name string, due *string) (int, error) {
+// milestoneIssues: every issue in the milestone, open ones first.
+func (s *Server) milestoneIssues(ctx context.Context, id int) ([]Issue, error) {
+	return s.queryIssues(ctx, "select "+issueColumns+` from issues i left join apps a on a.id = i.app_id
+		join statuses s on s.id = i.status_id
+		where i.milestone_id = $1 and i.deleted_at is null
+		order by s.is_closed, i.closed_at desc nulls last, i.priority, i.id`, id)
+}
+
+func (s *Server) createMilestone(ctx context.Context, appID int, name string, due *string, description string) (int, error) {
 	var id int
-	err := s.db.QueryRow(ctx, "insert into milestones (name, due_date) values ($1, $2::date) returning id", name, due).Scan(&id)
+	err := s.db.QueryRow(ctx, "insert into milestones (app_id, name, due_date, description) values ($1, $2, $3::date, $4) returning id",
+		appID, name, due, description).Scan(&id)
 	if isUniqueViolation(err) {
-		return 0, httpErr(409, "That milestone already exists")
+		return 0, httpErr(409, "This app already has a milestone with that name")
 	}
-	return id, err
+	return id, mapFKError(err)
+}
+
+// finishMilestone marks it done. Its open issues first move to the milestone `moveTo` in the same app
+// (created if new), or leave the milestone when moveTo is empty. Returns how many issues moved.
+func (s *Server) finishMilestone(ctx context.Context, id int, moveTo string, userID int) (int, error) {
+	var appID int
+	var name string
+	err := s.db.QueryRow(ctx, "select app_id, name from milestones where id = $1", id).Scan(&appID, &name)
+	if isNoRows(err) {
+		return 0, httpErr(404, "Milestone not found")
+	}
+	if err != nil {
+		return 0, err
+	}
+	var target any // nil: no milestone
+	if moveTo = strings.TrimSpace(moveTo); moveTo != "" {
+		if strings.EqualFold(truncRunes(moveTo, milestoneNameMax), name) {
+			return 0, httpErr(400, "Pick a different milestone for the open issues")
+		}
+		var next int
+		if err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) (err error) {
+			next, err = ensureMilestone(ctx, tx, appID, moveTo)
+			return err
+		}); err != nil {
+			return 0, err
+		}
+		target = next
+	}
+	rows, err := s.db.Query(ctx, `select i.id from issues i join statuses s on s.id = i.status_id
+		where i.milestone_id = $1 and not s.is_closed and i.deleted_at is null order by i.id`, id)
+	if err != nil {
+		return 0, err
+	}
+	open, err := pgx.CollectRows(rows, pgx.RowTo[int])
+	if err != nil {
+		return 0, err
+	}
+	patch := map[string]json.RawMessage{"milestoneId": json.RawMessage("null")}
+	if target != nil {
+		js, _ := json.Marshal(target)
+		patch["milestoneId"] = js
+	}
+	for _, issueID := range open {
+		if _, _, err := s.updateIssue(ctx, issueID, patch, userID); err != nil {
+			return 0, err
+		}
+	}
+	_, err = s.db.Exec(ctx, "update milestones set done = true, done_at = coalesce(done_at, now()) where id = $1", id)
+	return len(open), err
 }
 
 func (s *Server) updateMilestone(ctx context.Context, id int, patch map[string]json.RawMessage) error {
 	b := &sqlb{}
 	var sets []string
+	if raw, ok := patch["description"]; ok {
+		var v string
+		if json.Unmarshal(raw, &v) != nil || len([]rune(v)) > milestoneDescriptionMax {
+			return httpErr(400, "Keep the description to 20,000 characters")
+		}
+		sets = append(sets, "description = "+b.arg(v))
+	}
 	if raw, ok := patch["name"]; ok {
 		var v string
 		_ = json.Unmarshal(raw, &v)
@@ -339,14 +464,15 @@ func (s *Server) updateMilestone(ctx context.Context, id int, patch map[string]j
 		if json.Unmarshal(raw, &v) != nil {
 			return httpErr(400, "Invalid done flag")
 		}
-		sets = append(sets, "done = "+b.arg(v))
+		arg := b.arg(v)
+		sets = append(sets, "done = "+arg, "done_at = case when "+arg+" then coalesce(done_at, now()) end")
 	}
 	if len(sets) == 0 {
 		return nil
 	}
 	_, err := s.db.Exec(ctx, "update milestones set "+strings.Join(sets, ", ")+" where id = "+b.arg(id), b.args...)
 	if isUniqueViolation(err) {
-		return httpErr(409, "Another milestone has that name")
+		return httpErr(409, "This app already has a milestone with that name")
 	}
 	return err
 }
@@ -625,6 +751,7 @@ type trendWeek struct {
 
 type dashMilestone struct {
 	ID           int     `json:"id"`
+	AppName      string  `json:"appName"`
 	Name         string  `json:"name"`
 	DueDate      *string `json:"dueDate"`
 	Total        int     `json:"total"`
@@ -694,15 +821,16 @@ func (s *Server) dashboard(ctx context.Context, userID int) (map[string]any, err
 	if err != nil {
 		return nil, err
 	}
-	rows, err = s.db.Query(ctx, `select m.id, m.name, m.due_date::text, count(i.id)::int,
+	rows, err = s.db.Query(ctx, `select m.id, a.name, m.name, m.due_date::text, count(i.id)::int,
 			(count(i.id) filter (where s.is_closed))::int,
 			(count(i.id) filter (where not s.is_closed and i.type = 'bug'))::int,
 			(count(i.id) filter (where not s.is_closed and i.type = 'feature'))::int,
 			(count(i.id) filter (where not s.is_closed and i.type not in ('bug', 'feature')))::int
 		from milestones m
+		join apps a on a.id = m.app_id
 		left join issues i on i.milestone_id = m.id and i.deleted_at is null
 		left join statuses s on s.id = i.status_id
-		where not m.done group by m.id order by m.due_date nulls last, lower(m.name)`)
+		where not m.done group by m.id, a.name order by m.due_date nulls last, lower(m.name)`)
 	if err != nil {
 		return nil, err
 	}

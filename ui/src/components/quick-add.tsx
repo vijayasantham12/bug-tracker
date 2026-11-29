@@ -17,6 +17,7 @@ import { api, filesFrom, upload } from '@/lib/api';
 import { fileSize, TYPE_CLASS } from '@/lib/format';
 import { attachmentKeys, CREATED_KEYS } from '@/lib/optimistic';
 import { parseQuickAdd, withOverrides, type QuickAddValues } from '@/lib/quickadd';
+import { openMilestonesOf } from '@/lib/milestones';
 import { useSimilarHints } from '@/lib/similar';
 import { PRIORITIES, TYPES, TYPE_LABEL, type IssueType } from '@/lib/types';
 import { useUnsavedGuard } from '@/lib/unsaved';
@@ -152,7 +153,10 @@ export function QuickAdd({ inbox = false, autoFocus = false, onCreated, initialT
 	const parsed = useMemo(() => parseQuickAdd(text), [text]);
 	const items = withOverrides(parsed, overrides, { app: defaultApp, type: defaultType });
 	const known = new Set(apps.map((a) => a.name.toLowerCase()));
-	const knownMilestones = new Set(milestones.map((m) => m.name.toLowerCase()));
+	// ^milestone is looked up in the line's app; elsewhere it's a new milestone of that app
+	const knownMilestone = (name: string, appNames: string[]) =>
+		appNames.some((a) => milestones.some((m) => m.name.toLowerCase() === name.toLowerCase() &&
+			apps.find((x) => x.id === m.appId)?.name.toLowerCase() === a.toLowerCase()));
 	const hints = useSimilarHints(parsed.map((p) => p.title));
 	const anyHints = parsed.some((p) => hints(p.title).length);
 	const showPreview = anyHints || parsed.length > 1 || parsed.some((p) => p.description || p.size);
@@ -190,7 +194,7 @@ export function QuickAdd({ inbox = false, autoFocus = false, onCreated, initialT
 		text,
 		setText,
 		apps: activeApps.map((a) => a.name),
-		milestones: milestones.filter((m) => !m.done).map((m) => m.name)
+		milestones: openMilestonesOf(milestones, apps, pills.app).map((m) => m.name)
 	});
 
 	// grow with the text
@@ -361,7 +365,8 @@ export function QuickAdd({ inbox = false, autoFocus = false, onCreated, initialT
 				<ul className="space-y-0.5 border-t border-border/60 px-3 py-1.5 text-xs">
 					{items.map((p, i) => {
 						const type = p.type ?? defaultType;
-						const newMilestone = p.milestone && !knownMilestones.has(p.milestone.toLowerCase());
+						const newMilestone = p.milestone && p.apps.length > 0 && !knownMilestone(p.milestone, p.apps);
+						const noApp = !!p.milestone && p.apps.length === 0;
 						return (
 							<li key={i}>
 								<div className="flex flex-wrap items-center gap-2">
@@ -389,9 +394,12 @@ export function QuickAdd({ inbox = false, autoFocus = false, onCreated, initialT
 										</span>
 									))}
 									{p.milestone && (
-										<Badge variant="outline" className={cn(newMilestone && 'border-dashed')}>
+										<Badge
+											variant="outline"
+											className={cn(newMilestone && 'border-dashed', noApp && 'border-destructive text-destructive')}
+										>
 											^{p.milestone}
-											{newMilestone ? ' (new)' : ''}
+											{newMilestone ? ' (new)' : noApp ? ' (needs an app)' : ''}
 										</Badge>
 									)}
 									{p.size && <span className="text-muted-foreground uppercase">{p.size}</span>}

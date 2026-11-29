@@ -40,7 +40,7 @@ In dev, Vite proxies `/api`, `/attachments`, `/healthz` to the backend (`:8080`)
 | POST | `/api/issues` | `{ items: NewIssue[] }` → `{ ids, subtaskIds }` |
 | PATCH | `/api/issues` | `{ ids: number[], patch: IssuePatch }` bulk update |
 | DELETE | `/api/issues` | `{ ids: number[] }` move to Trash |
-| PATCH | `/api/issues/:id` | `IssuePatch` (incl. `remindAt`: ISO or null) |
+| PATCH | `/api/issues/:id` | `IssuePatch` (incl. `remindAt`: ISO or null). A milestone must belong to the issue's app and a piece (`scopeId`) to its milestone (else 400); changing the app drops the milestone, changing the milestone drops the piece, unless the patch sets them too |
 | DELETE | `/api/issues/:id` | move to Trash |
 | POST | `/api/issues/similar` | `{ titles: string[] }` → `{ results: SimilarIssue[][] }` |
 | POST | `/api/issues/:id/comments` | `{ body }` |
@@ -68,8 +68,9 @@ In dev, Vite proxies `/api`, `/attachments`, `/healthz` to the backend (`:8080`)
 | POST | `/api/statuses` | `{ name, isClosed? }` |
 | PATCH | `/api/statuses/:id` | partial `Status`, or `{ move: -1 \| 1 }` |
 | DELETE | `/api/statuses/:id` | 409 if it is the only default |
-| POST | `/api/milestones` | `{ name, dueDate? }` → `{ id }` |
-| PATCH | `/api/milestones/:id` | `{ name?, dueDate?, done? }` |
+| POST | `/api/milestones` | `{ appId, name, dueDate?, description? }` → `{ id }`; 409 if the app already has that name |
+| PATCH | `/api/milestones/:id` | `{ name?, description?, dueDate?, done? }` |
+| POST | `/api/milestones/:id/finish` | `{ moveTo? }` → `{ moved }`: marks done; open issues move to milestone `moveTo` of the same app (created if new) or, without it, leave the milestone |
 | DELETE | `/api/milestones/:id` | |
 | POST | `/api/milestones/:id/hill` | `{ revision, note, scopes: {id\|null,name,color,position}[] }`; 409 on stale revision |
 | POST | `/api/views` | `{ name, query }` (query = `"?…"` or `""`) |

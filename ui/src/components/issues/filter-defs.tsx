@@ -15,6 +15,7 @@ import {
 } from '@primer/octicons-react';
 import { AppDot } from '@/components/issue-icons';
 import { DATE_FIELDS, type Filters } from '@/lib/filters';
+import { milestoneLabel } from '@/lib/milestones';
 import { ENVIRONMENTS, SEVERITIES, SIZES, type App, type Milestone, type Status } from '@/lib/types';
 import { inboxIcon, priorityOptions, statusOptions, typeOptions, type Option } from './options';
 import { toggle } from './use-list-filters';
@@ -158,7 +159,7 @@ export const FILTER_PROPS: FilterProp[] = [
 		multi: false,
 		options: (ctx) => [
 			{ key: 'none', text: 'No milestone', className: 'text-muted-foreground' },
-			...ctx.milestones.map((m) => ({ key: String(m.id), text: m.name, group: m.done ? 'Done' : undefined }))
+			...ctx.milestones.map((m) => ({ key: String(m.id), text: milestoneLabel(m, ctx.apps), group: m.done ? 'Done' : undefined }))
 		],
 		selected: (f) => (f.milestone ? [f.milestone] : []),
 		toggle: (f, key) => ({ milestone: f.milestone === key ? '' : key }),

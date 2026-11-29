@@ -65,12 +65,31 @@ export interface App {
 	totalCount: number;
 }
 
+/** A module of one app: a "done when" description, pieces of work (hill chart) and issues. */
 export interface Milestone {
 	id: number;
+	appId: number;
 	name: string;
+	/** markdown; its first line is the "done when" sentence */
+	description: string;
 	dueDate: string | null;
 	done: boolean;
+	doneAt: string | null;
+	createdAt: string;
 	hillRevision: number;
+	openCount: number;
+	totalCount: number;
+	/** pieces of work in chart order, with their issue counts */
+	scopes: ScopeProgress[];
+}
+
+/** A hill chart piece with how many of its issues are closed. */
+export interface ScopeProgress {
+	id: number;
+	milestoneId: number;
+	name: string;
+	color: string;
+	position: number;
 	openCount: number;
 	totalCount: number;
 }
@@ -117,6 +136,9 @@ export interface Issue {
 	dueDate: string | null;
 	milestoneId: number | null;
 	milestoneName: string | null;
+	/** piece of work (hill chart scope) within the milestone */
+	scopeId: number | null;
+	scopeName: string | null;
 	parentId: number | null;
 	size: Size | null;
 	severity: Severity | null;
@@ -215,6 +237,7 @@ export type IssuePatch = Partial<{
 	fixedIn: string | null;
 	dueDate: string | null;
 	milestoneId: number | null;
+	scopeId: number | null;
 	parentId: number | null;
 	size: Size | null;
 	severity: Severity | null;
@@ -357,6 +380,7 @@ export interface DashboardData {
 	trend: { week: string; created: number; closed: number }[];
 	milestones: {
 		id: number;
+		appName: string;
 		name: string;
 		dueDate: string | null;
 		total: number;
@@ -382,6 +406,8 @@ export interface MilestoneDetail {
 	milestone: Milestone;
 	scopes: HillScope[];
 	updates: HillUpdate[];
+	/** every issue in the milestone, open first */
+	issues: Issue[];
 }
 
 export interface TrashData {

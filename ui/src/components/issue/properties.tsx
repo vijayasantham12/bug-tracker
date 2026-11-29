@@ -80,6 +80,7 @@ export type FieldKey =
 	| 'app'
 	| 'labels'
 	| 'milestone'
+	| 'piece'
 	| 'size'
 	| 'due'
 	| 'repeat'
@@ -135,6 +136,12 @@ export function PropertyList({
 	});
 	const bug = issue.type === 'bug';
 	const status = statuses.find((s) => s.id === issue.statusId);
+	// milestones belong to an app; Inbox issues get one once they have an app
+	const appMilestones = milestones.filter(
+		(m) => m.appId === issue.appId && (!m.done || m.id === issue.milestoneId)
+	);
+	const pieces = milestones.find((m) => m.id === issue.milestoneId)?.scopes ?? [];
+	const appName = apps.find((a) => a.id === issue.appId)?.name ?? '';
 
 	// rows put the label beside each control; chips only use the control
 	const items: (Prop | 'divider')[] = [
@@ -222,15 +229,14 @@ export function PropertyList({
 				label="Milestone"
 				shortcut="m"
 				icon={<PropIcon icon={MilestoneIcon} />}
+				hint={issue.appId === null ? 'Milestone — pick an app first: milestones belong to an app' : undefined}
 				value={issue.milestoneId === null ? null : String(issue.milestoneId)}
 				options={[
-					NONE_OPTION('No milestone'),
-					...milestones
-						.filter((m) => !m.done || m.id === issue.milestoneId)
-						.map((m) => ({ value: String(m.id), text: m.name, icon: <PropIcon icon={MilestoneIcon} /> }))
+					NONE_OPTION(issue.appId === null ? 'Pick an app first' : 'No milestone'),
+					...appMilestones.map((m) => ({ value: String(m.id), text: m.name, icon: <PropIcon icon={MilestoneIcon} /> }))
 				]}
 				onChange={(v) => quiet(save({ milestoneId: v === NONE ? null : Number(v) }))}
-				extra={(close) => (
+				extra={issue.appId === null ? undefined : (close) => (
 					<CommandItem
 						value="__new__"
 						keywords={['new', 'create', 'milestone']}
@@ -246,6 +252,36 @@ export function PropertyList({
 				popup={popup('milestone')}
 			/>
 		},
+		...(pieces.length || issue.scopeId !== null
+			? ([
+					{
+						label: 'Piece',
+						node:
+						<ComboProperty
+							layout={layout}
+							label="Piece"
+							hint="Piece of work — the part of the milestone (Hill Chart dot) this issue moves forward"
+							icon={
+								<span
+									className="size-2.5 shrink-0 rounded-full"
+									style={{ background: pieces.find((p) => p.id === issue.scopeId)?.color ?? 'var(--muted-foreground)' }}
+								/>
+							}
+							value={issue.scopeId === null ? null : String(issue.scopeId)}
+							options={[
+								NONE_OPTION('No piece'),
+								...pieces.map((p) => ({
+									value: String(p.id),
+									text: p.name,
+									icon: <span className="size-2.5 shrink-0 rounded-full" style={{ background: p.color }} />
+								}))
+							]}
+							onChange={(v) => quiet(save({ scopeId: v === NONE ? null : Number(v) }))}
+							popup={popup('piece')}
+						/>
+					}
+				] as Prop[])
+			: []),
 		{
 			label: 'Size',
 			node:
@@ -359,7 +395,13 @@ export function PropertyList({
 		}
 	];
 
-	const dialog = <NewMilestoneDialog open={newMilestone} onOpenChange={setNewMilestone} save={save} />;
+	const dialog = <NewMilestoneDialog
+			open={newMilestone}
+			onOpenChange={setNewMilestone}
+			appId={issue.appId}
+			appName={appName}
+			save={save}
+		/>;
 
 	// chips go straight into the caller's flex wrap
 	if (layout === 'chips')

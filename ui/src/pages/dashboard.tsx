@@ -472,6 +472,7 @@ function NextMilestone({
 					Next milestone
 				</h2>
 				<Link to={`/milestones/${next.id}`} className="font-semibold hover:underline">
+					<span className="font-normal text-muted-foreground">{next.appName} / </span>
 					{next.name}
 				</Link>
 				<AllLink to={`/milestones/${next.id}`}>Hill Chart</AllLink>
@@ -504,7 +505,7 @@ function NextMilestone({
 					<span className="text-muted-foreground/70">later:</span>
 					{later.map((m) => (
 						<Link key={m.id} to={`/milestones/${m.id}`} className="hover:underline">
-							{m.name}{' '}
+							{m.appName} / {m.name}{' '}
 							<span className="tabular-nums">
 								{m.done}/{m.total}
 							</span>

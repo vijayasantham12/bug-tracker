@@ -815,7 +815,7 @@ func (s *Server) handleDeleteApp(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	if !deleted {
-		return httpErr(409, "App still has issues — archive it instead")
+		return httpErr(409, "App still has issues or milestones — archive it instead")
 	}
 	return ok(w)
 }
@@ -879,20 +879,28 @@ func (s *Server) handleDeleteStatus(w http.ResponseWriter, r *http.Request) erro
 
 func (s *Server) handleCreateMilestone(w http.ResponseWriter, r *http.Request) error {
 	var body struct {
-		Name    string  `json:"name"`
-		DueDate *string `json:"dueDate"`
+		AppID       int     `json:"appId"`
+		Name        string  `json:"name"`
+		DueDate     *string `json:"dueDate"`
+		Description string  `json:"description"`
 	}
 	if err := readJSON(r, &body); err != nil {
 		return err
+	}
+	if !validID(body.AppID) {
+		return httpErr(400, "Pick the app this milestone belongs to")
 	}
 	name := truncRunes(strings.TrimSpace(body.Name), milestoneNameMax)
 	if name == "" {
 		return httpErr(400, "Milestone name is empty")
 	}
+	if len([]rune(body.Description)) > milestoneDescriptionMax {
+		return httpErr(400, "Keep the description to 20,000 characters")
+	}
 	if body.DueDate != nil && filterDate(*body.DueDate) == "" {
 		body.DueDate = nil
 	}
-	id, err := s.createMilestone(r.Context(), name, body.DueDate)
+	id, err := s.createMilestone(r.Context(), body.AppID, name, body.DueDate, body.Description)
 	if err != nil {
 		return err
 	}
@@ -920,7 +928,33 @@ func (s *Server) handleGetMilestone(w http.ResponseWriter, r *http.Request) erro
 	if err != nil {
 		return err
 	}
-	writeJSON(w, 200, map[string]any{"milestone": m, "scopes": scopes, "updates": updates})
+	issues, err := s.milestoneIssues(r.Context(), id)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, 200, map[string]any{"milestone": m, "scopes": scopes, "updates": updates, "issues": issues})
+	return nil
+}
+
+// handleFinishMilestone marks a milestone done; its open issues move to `moveTo` (a milestone name in
+// the same app, created if new) or leave the milestone when it's empty.
+func (s *Server) handleFinishMilestone(w http.ResponseWriter, r *http.Request) error {
+	u := userFrom(r)
+	id, err := pathID(r, "id")
+	if err != nil {
+		return err
+	}
+	var body struct {
+		MoveTo string `json:"moveTo"`
+	}
+	if err := readJSON(r, &body); err != nil {
+		return err
+	}
+	moved, err := s.finishMilestone(r.Context(), id, body.MoveTo, u.ID)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, 200, map[string]int{"moved": moved})
 	return nil
 }
 

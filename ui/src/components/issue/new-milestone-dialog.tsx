@@ -1,18 +1,22 @@
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { api } from '@/lib/api';
 import type { IssuePatch } from '@/lib/types';
 
-/** "+ New milestone…" from the milestone dropdown: creates it and puts the issue in it. */
+/** "+ New milestone…" from the milestone dropdown: creates it in the issue's app and puts the issue in it. */
 export function NewMilestoneDialog({
 	open,
 	onOpenChange,
+	appId,
+	appName,
 	save
 }: {
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
+	appId: number | null;
+	appName: string;
 	save: (patch: IssuePatch) => Promise<unknown>;
 }) {
 	const [name, setName] = useState('');
@@ -20,10 +24,10 @@ export function NewMilestoneDialog({
 
 	async function create() {
 		const trimmed = name.trim();
-		if (!trimmed || busy) return;
+		if (!trimmed || busy || appId === null) return;
 		setBusy(true);
 		try {
-			const { id } = await api<{ id: number }>('POST', '/api/milestones', { name: trimmed }, { invalidate: [['bootstrap']] });
+			const { id } = await api<{ id: number }>('POST', '/api/milestones', { appId, name: trimmed }, { invalidate: [['bootstrap']] });
 			await save({ milestoneId: id });
 			setName('');
 			onOpenChange(false);
@@ -46,8 +50,9 @@ export function NewMilestoneDialog({
 				>
 					<DialogHeader>
 						<DialogTitle>New milestone</DialogTitle>
+						<DialogDescription>A module of {appName}, like “Auth” or “Payments v1”.</DialogDescription>
 					</DialogHeader>
-					<Input autoFocus value={name} onChange={(e) => setName(e.currentTarget.value)} placeholder="Name, e.g. v1.3" aria-label="Milestone name" />
+					<Input autoFocus value={name} onChange={(e) => setName(e.currentTarget.value)} placeholder="Name, e.g. Payments v1" maxLength={40} aria-label="Milestone name" />
 					<DialogFooter>
 						<Button type="submit" disabled={!name.trim() || busy}>
 							Create

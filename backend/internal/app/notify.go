@@ -600,12 +600,13 @@ func (s *Server) digestFor(ctx context.Context, date string) (*PushPayload, erro
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.db.Query(ctx, `select m.name, m.due_date::text, count(i.id)::int
+	rows, err := s.db.Query(ctx, `select a.name || '/' || m.name, m.due_date::text, count(i.id)::int
 		from milestones m
+		join apps a on a.id = m.app_id
 		join issues i on i.milestone_id = m.id and i.deleted_at is null
 		join statuses s on s.id = i.status_id and not s.is_closed
 		where not m.done and m.due_date between $1::date and $1::date + 1
-		group by m.id order by m.due_date`, date)
+		group by m.id, a.name order by m.due_date`, date)
 	if err != nil {
 		return nil, err
 	}

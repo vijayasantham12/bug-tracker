@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { AppDot, PriorityIcon, StatusIcon, TypeIcon } from '@/components/issue-icons';
+import { milestoneLabel } from '@/lib/milestones';
 import type { QuickAddValues } from '@/lib/quickadd';
 import { PRIORITIES, TYPES, TYPE_LABEL, type Bootstrap, type Issue, type IssuePatch } from '@/lib/types';
 import type { Grouping } from './columns';
@@ -65,10 +66,11 @@ function defsFor(grouping: Grouping, boot: Pick<Bootstrap, 'statuses' | 'apps' |
 					.sort((a, b) => Number(a.done) - Number(b.done))
 					.map((m) => ({
 						key: String(m.id),
-						label: m.name,
+						label: milestoneLabel(m, boot.apps),
 						icon: null,
-						patch: { milestoneId: m.id },
-						prefill: { milestone: m.name }
+						// a milestone lives in one app, so the issue goes there too
+						patch: { appId: m.appId, milestoneId: m.id },
+						prefill: { app: boot.apps.find((a) => a.id === m.appId)?.name ?? null, milestone: m.name }
 					})),
 				{ key: 'none', label: 'No milestone', icon: null, patch: { milestoneId: null }, prefill: { milestone: null } }
 			];

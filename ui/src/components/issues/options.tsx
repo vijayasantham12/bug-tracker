@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { InboxIcon } from '@primer/octicons-react';
 import { parseDay } from '@/components/date-picker';
 import { AppDot, PriorityIcon, StatusIcon, TypeIcon } from '@/components/issue-icons';
+import { milestoneLabel } from '@/lib/milestones';
 import {
 	PRIORITIES,
 	SIZES,
@@ -35,9 +36,10 @@ export const priorityOptions = (): Option[] =>
 export const typeOptions = (): Option[] =>
 	TYPES.map((t) => ({ key: t, text: TYPE_LABEL[t], icon: <TypeIcon type={t} /> }));
 
-export const milestoneOptions = (milestones: Milestone[], none = 'No milestone'): Option[] => [
+/** Milestones of every app, labelled "app / name" since names repeat across apps. */
+export const milestoneOptions = (milestones: Milestone[], apps: App[], none = 'No milestone'): Option[] => [
 	{ key: 'none', text: none, className: 'text-muted-foreground' },
-	...milestones.map((m) => ({ key: String(m.id), text: m.name, group: m.done ? 'Done' : undefined }))
+	...milestones.map((m) => ({ key: String(m.id), text: milestoneLabel(m, apps), group: m.done ? 'Done' : undefined }))
 ];
 
 export const sizeOptions = (none = 'No size'): Option[] => [

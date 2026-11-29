@@ -3,10 +3,9 @@ import { Link, useParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { HugeiconsIcon } from '@hugeicons/react';
-import { GraphIcon, MilestoneIcon } from '@primer/octicons-react';
+import { GraphIcon } from '@primer/octicons-react';
 import { ArrowLeft01Icon, ArrowRight01Icon, Cancel01Icon, PlusSignIcon } from '@hugeicons/core-free-icons';
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty';
@@ -18,6 +17,7 @@ import { Slider } from '@/components/ui/slider';
 import { Textarea } from '@/components/ui/textarea';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { HillPlot } from '@/components/hill/hill-plot';
+import { DoneWhenCard, MilestoneHeader, PiecesCard } from '@/components/milestone/sections';
 import { api, ApiError, getJSON } from '@/lib/api';
 import { ago, fullDate } from '@/lib/format';
 import { HILL_COLORS, HILL_SCOPE_LIMIT, hillPhase } from '@/lib/hill';
@@ -90,8 +90,7 @@ function HillEditor({ data }: { data: MilestoneDetail }) {
 	const stale = milestone.hillRevision !== revision;
 	const valid = scopes.every((s) => s.name.trim().length > 0);
 	const snapshot = updates[Math.min(historyIndex, Math.max(0, updates.length - 1))];
-	const completed = milestone.totalCount - milestone.openCount;
-	const full = scopes.length >= HILL_SCOPE_LIMIT;
+const full = scopes.length >= HILL_SCOPE_LIMIT;
 
 	function reset(d: MilestoneDetail = data) {
 		const fresh = copyScopes(d);
@@ -168,28 +167,8 @@ function HillEditor({ data }: { data: MilestoneDetail }) {
 		<div>
 			<title>{`${milestone.name} · Hill Chart · Bugs`}</title>
 			<BackLink />
-			<div className="mt-3 mb-5 flex flex-wrap items-start justify-between gap-3">
-				<div>
-					<div className="flex flex-wrap items-center gap-2">
-						<h1 className="flex items-center gap-1.5 text-xl font-semibold">
-							<MilestoneIcon className="size-5 text-muted-foreground" />
-							{milestone.name}
-						</h1>
-						{milestone.done && (
-							<Badge variant="outline" className="text-green-600">
-								Completed
-							</Badge>
-						)}
-					</div>
-					<p className="mt-1 text-sm text-muted-foreground">
-						{completed}/{milestone.totalCount} issues closed
-						{milestone.dueDate && ` · Due ${milestone.dueDate}`}
-					</p>
-				</div>
-				<Button variant="outline" render={<Link to={`/?ms=${milestone.id}&status=all`} />}>
-					View issues <HugeiconsIcon icon={ArrowRight01Icon} strokeWidth={2} data-icon="inline-end" />
-				</Button>
-			</div>
+			<MilestoneHeader milestone={milestone} />
+			<DoneWhenCard key={milestone.description} milestone={milestone} />
 
 			<Card aria-label="Milestone Hill Chart" className="pb-0">
 				<CardHeader className="flex flex-wrap items-center gap-2 border-b">
@@ -363,6 +342,10 @@ function HillEditor({ data }: { data: MilestoneDetail }) {
 					</div>
 				</CardFooter>
 			</Card>
+
+			<div className="mt-6">
+				<PiecesCard milestone={milestone} issues={data.issues} />
+			</div>
 
 			{snapshot && (
 				<Card className="mt-6" aria-label="Hill Chart history">
