@@ -1,0 +1,60 @@
+import { useState } from 'react';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { api } from '@/lib/api';
+import type { IssuePatch } from '@/lib/types';
+
+/** "+ New milestone…" from the milestone dropdown: creates it and puts the issue in it. */
+export function NewMilestoneDialog({
+	open,
+	onOpenChange,
+	save
+}: {
+	open: boolean;
+	onOpenChange: (open: boolean) => void;
+	save: (patch: IssuePatch) => Promise<unknown>;
+}) {
+	const [name, setName] = useState('');
+	const [busy, setBusy] = useState(false);
+
+	async function create() {
+		const trimmed = name.trim();
+		if (!trimmed || busy) return;
+		setBusy(true);
+		try {
+			const { id } = await api<{ id: number }>('POST', '/api/milestones', { name: trimmed }, { invalidate: [['bootstrap']] });
+			await save({ milestoneId: id });
+			setName('');
+			onOpenChange(false);
+		} catch {
+			// api() toasted
+		} finally {
+			setBusy(false);
+		}
+	}
+
+	return (
+		<Dialog open={open} onOpenChange={onOpenChange}>
+			<DialogContent>
+				<form
+					className="grid gap-4"
+					onSubmit={(e) => {
+						e.preventDefault();
+						void create();
+					}}
+				>
+					<DialogHeader>
+						<DialogTitle>New milestone</DialogTitle>
+					</DialogHeader>
+					<Input autoFocus value={name} onChange={(e) => setName(e.currentTarget.value)} placeholder="Name, e.g. v1.3" aria-label="Milestone name" />
+					<DialogFooter>
+						<Button type="submit" disabled={!name.trim() || busy}>
+							Create
+						</Button>
+					</DialogFooter>
+				</form>
+			</DialogContent>
+		</Dialog>
+	);
+}
